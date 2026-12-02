@@ -1,0 +1,191 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Редактор данных — Хоккей.Фан</title>
+  <meta name="robots" content="noindex">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="header">
+    <div class="wrap">
+      <a class="brand" href="index.html">ХОККЕЙ<span>.</span>ФАН</a>
+      <nav class="nav"><a href="index.html">← На сайт</a></nav>
+      <button class="icon-btn" id="theme" title="Тема" aria-label="Сменить тему">◐</button>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <section>
+      <h2>Редактор данных</h2>
+      <div class="note">
+        Правки сохраняются <b>в вашем браузере</b> (localStorage) и видны только вам. Чтобы опубликовать их для всех:
+        нажмите «Скачать JSON» и замените файл в папке <code>data/</code> репозитория, затем сделайте commit.
+        Эта страница не защищена паролем: на статическом хостинге она ничего не может изменить на сервере.
+      </div>
+
+      <div class="tabs" id="tabs">
+        <button class="tab active" data-t="teams">Таблица</button>
+        <button class="tab" data-t="matches">Матчи</button>
+        <button class="tab" data-t="news">Новости</button>
+      </div>
+
+      <div class="admin-bar">
+        <button class="btn primary" id="save">Сохранить локально</button>
+        <button class="btn" id="download">Скачать JSON</button>
+        <label class="btn">Загрузить JSON<input type="file" id="import" accept=".json" hidden></label>
+        <button class="btn danger" id="reset">Сбросить к файлу</button>
+      </div>
+
+      <div id="panel"></div>
+    </section>
+  </main>
+  <div class="toast" id="toast"></div>
+
+<script>
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const toast = m => { const t = $("#toast"); t.textContent = m; t.classList.add("show"); setTimeout(() => t.classList.remove("show"), 1800); };
+
+async function load(name) {
+  try { const l = localStorage.getItem("fan_" + name); if (l) return JSON.parse(l); } catch (e) {}
+  const r = await fetch("data/" + name + ".json");
+  return r.json();
+}
+
+(function () {
+  let t = null;
+  try { t = localStorage.getItem("fan_theme"); } catch (e) {}
+  if (!t) t = matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+  document.documentElement.dataset.theme = t;
+  $("#theme").onclick = () => {
+    t = t === "dark" ? "light" : "dark";
+    document.documentElement.dataset.theme = t;
+    try { localStorage.setItem("fan_theme", t); } catch (e) {}
+  };
+})();
+
+let cur = "teams";
+const db = { teams: [], matches: [], news: [] };
+
+const numFields = ["g", "w", "otw", "otl", "l", "gf", "ga"];
+const numLabels = { g: "И", w: "В", otw: "ВО", otl: "ПО", l: "П", gf: "ЗШ", ga: "ПШ" };
+
+function render() {
+  document.querySelectorAll(".tab").forEach(b => b.classList.toggle("active", b.dataset.t === cur));
+  const p = $("#panel");
+  if (cur === "teams") {
+    p.innerHTML = `<div class="card table-wrap"><table>
+      <thead><tr><th>#</th><th>Клуб</th>${numFields.map(f => `<th>${numLabels[f]}</th>`).join("")}</tr></thead>
+      <tbody>${db.teams.map((t, i) => `<tr>
+        <td>${i + 1}</td><td><b>${esc(t.name)}</b></td>
+        ${numFields.map(f => `<td><input type="number" min="0" data-i="${i}" data-f="${f}" value="${t[f]}"></td>`).join("")}
+      </tr>`).join("")}</tbody></table></div>
+      <p class="legend">И — игры, В — победы, ВО — победы в ОТ/буллитах, ПО — поражения в ОТ/буллитах, П — поражения, ЗШ/ПШ — заброшенные/пропущенные шайбы.</p>`;
+    p.querySelectorAll("input").forEach(inp => inp.oninput = () => { db.teams[inp.dataset.i][inp.dataset.f] = Number(inp.value) || 0; });
+  }
+
+  if (cur === "matches") {
+    const opts = db.teams.map(t => `<option value="${esc(t.id)}">${esc(t.name)}</option>`).join("");
+    p.innerHTML = `<div class="card"><div class="form-grid">
+        <div><label>Дата</label><input type="date" id="m-date"></div>
+        <div><label>Время</label><input type="time" id="m-time"></div>
+        <div><label>Хозяева</label><select id="m-home">${opts}</select></div>
+        <div><label>Гости</label><select id="m-away">${opts}</select></div>
+        <div><label>Счёт хозяев</label><input type="number" min="0" id="m-hs"></div>
+        <div><label>Счёт гостей</label><input type="number" min="0" id="m-as"></div>
+        <div><label>Статус</label><input id="m-status" placeholder="Завершён / ОТ / Буллиты"></div>
+        <div><button class="btn primary" id="m-add">Добавить матч</button></div>
+      </div></div>
+      <div class="card table-wrap" style="margin-top:14px"><table>
+        <thead><tr><th>Дата</th><th>Матч</th><th>Счёт</th><th></th></tr></thead>
+        <tbody>${db.matches.map((m, i) => `<tr>
+          <td>${esc(m.date)} ${esc(m.time || "")}</td>
+          <td>${esc(nm(m.home))} — ${esc(nm(m.away))}</td>
+          <td>${m.hs ?? "–"} : ${m.as ?? "–"}</td>
+          <td><button class="btn danger" data-del="${i}">Удалить</button></td>
+        </tr>`).join("") || `<tr><td colspan="4" class="empty">Пока пусто</td></tr>`}</tbody></table></div>`;
+    $("#m-add").onclick = () => {
+      const g = id => $(id).value;
+      if (!g("#m-date")) return toast("Укажите дату");
+      if (g("#m-home") === g("#m-away")) return toast("Выберите разные команды");
+      db.matches.push({
+        date: g("#m-date"), time: g("#m-time"), home: g("#m-home"), away: g("#m-away"),
+        hs: g("#m-hs") === "" ? null : Number(g("#m-hs")),
+        as: g("#m-as") === "" ? null : Number(g("#m-as")),
+        status: g("#m-status")
+      });
+      render();
+    };
+    p.querySelectorAll("[data-del]").forEach(b => b.onclick = () => { db.matches.splice(b.dataset.del, 1); render(); });
+  }
+
+  if (cur === "news") {
+    p.innerHTML = `<div class="card"><div class="form-grid">
+        <div><label>Дата</label><input type="date" id="n-date"></div>
+        <div style="grid-column:span 2"><label>Заголовок</label><input id="n-title"></div>
+        <div style="grid-column:1/-1"><label>Текст</label><textarea id="n-text" rows="3"></textarea></div>
+        <div><button class="btn primary" id="n-add">Добавить новость</button></div>
+      </div></div>
+      <div class="card table-wrap" style="margin-top:14px"><table>
+        <thead><tr><th>Дата</th><th>Заголовок</th><th></th></tr></thead>
+        <tbody>${db.news.map((n, i) => `<tr>
+          <td>${esc(n.date)}</td><td>${esc(n.title)}</td>
+          <td><button class="btn danger" data-del="${i}">Удалить</button></td>
+        </tr>`).join("") || `<tr><td colspan="3" class="empty">Пока пусто</td></tr>`}</tbody></table></div>`;
+    $("#n-add").onclick = () => {
+      if (!$("#n-date").value || !$("#n-title").value.trim()) return toast("Нужны дата и заголовок");
+      db.news.push({ id: Date.now(), date: $("#n-date").value, title: $("#n-title").value.trim(), text: $("#n-text").value.trim() });
+      render();
+    };
+    p.querySelectorAll("[data-del]").forEach(b => b.onclick = () => { db.news.splice(b.dataset.del, 1); render(); });
+  }
+}
+const nm = id => (db.teams.find(t => t.id === id) || {}).name || id;
+
+$("#tabs").onclick = e => { if (e.target.dataset.t) { cur = e.target.dataset.t; render(); } };
+
+$("#save").onclick = () => {
+  try { localStorage.setItem("fan_" + cur, JSON.stringify(db[cur])); toast("Сохранено в браузере"); }
+  catch (e) { toast("Не удалось сохранить"); }
+};
+
+$("#download").onclick = () => {
+  const blob = new Blob([JSON.stringify(db[cur], null, 2) + "\n"], { type: "application/json" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = cur + ".json";
+  a.click();
+  URL.revokeObjectURL(a.href);
+};
+
+$("#import").onchange = async e => {
+  const f = e.target.files[0];
+  if (!f) return;
+  try {
+    const data = JSON.parse(await f.text());
+    if (!Array.isArray(data)) throw 0;
+    db[cur] = data; render(); toast("Файл загружен (не забудьте сохранить)");
+  } catch (err) { toast("Неверный JSON"); }
+  e.target.value = "";
+};
+
+$("#reset").onclick = async () => {
+  if (!confirm("Сбросить локальные правки раздела и загрузить файл из data/?")) return;
+  try { localStorage.removeItem("fan_" + cur); } catch (e) {}
+  const r = await fetch("data/" + cur + ".json");
+  db[cur] = await r.json(); render(); toast("Сброшено");
+};
+
+(async () => {
+  try {
+    for (const k of Object.keys(db)) db[k] = await load(k);
+    render();
+  } catch (e) {
+    $("#panel").innerHTML = `<div class="card empty">Не удалось загрузить данные. Запустите через GitHub Pages или локальный сервер.</div>`;
+  }
+})();
+</script>
+</body>
+</html>

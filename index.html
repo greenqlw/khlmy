@@ -1,0 +1,167 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Хоккейный фан-центр КХЛ — неофициальный проект</title>
+  <meta name="description" content="Неофициальный фан-сайт: турнирная таблица, матчи, новости и клубы КХЛ.">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="header">
+    <div class="wrap">
+      <a class="brand" href="#top">ХОККЕЙ<span>.</span>ФАН</a>
+      <nav class="nav">
+        <a href="#standings">Таблица</a>
+        <a href="#matches">Матчи</a>
+        <a href="#news">Новости</a>
+        <a href="#clubs">Клубы</a>
+      </nav>
+      <button class="icon-btn" id="theme" title="Тема" aria-label="Сменить тему">◐</button>
+    </div>
+  </header>
+
+  <div class="hero" id="top">
+    <div class="wrap">
+      <span class="badge">Неофициальный фан-проект</span>
+      <h1>Хоккей. Континентальная лига</h1>
+      <p>Турнирная таблица, результаты матчей, новости и клубы сезона 2026/27. Проект не связан с ООО «КХЛ». Официальный сайт лиги: <a href="https://www.khl.ru/" style="color:#fff" target="_blank" rel="noopener">khl.ru</a>.</p>
+    </div>
+  </div>
+
+  <main class="wrap">
+    <section id="standings">
+      <h2>Турнирная таблица</h2>
+      <div class="tabs" id="conf-tabs"></div>
+      <div class="card table-wrap" id="standings-box"></div>
+      <p class="legend">О — очки: 3 за победу в основное время, 2 за победу в ОТ/по буллитам, 1 за поражение в ОТ/по буллитам. Зелёная метка — зона плей-офф (8 лучших в конференции).</p>
+    </section>
+
+    <section id="matches">
+      <h2>Матчи</h2>
+      <div class="card" id="matches-box"></div>
+    </section>
+
+    <section id="news">
+      <h2>Новости</h2>
+      <div class="news-grid" id="news-box"></div>
+    </section>
+
+    <section id="clubs">
+      <h2>Клубы</h2>
+      <div id="clubs-box"></div>
+    </section>
+  </main>
+
+  <footer>
+    <div class="wrap">
+      Неофициальный сайт болельщиков. Названия клубов используются в информационных целях.
+      Все товарные знаки принадлежат их владельцам. Актуальные официальные данные — на
+      <a href="https://www.khl.ru/" target="_blank" rel="noopener">khl.ru</a>.
+      · <a href="admin.html">Редактор данных</a>
+    </div>
+  </footer>
+
+<script>
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+
+// Данные: сначала локальные правки из админки, иначе файлы из /data
+async function load(name) {
+  try { const l = localStorage.getItem("fan_" + name); if (l) return JSON.parse(l); } catch (e) {}
+  const r = await fetch("data/" + name + ".json");
+  return r.json();
+}
+
+// Тема
+(function () {
+  let t = null;
+  try { t = localStorage.getItem("fan_theme"); } catch (e) {}
+  if (!t) t = matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+  document.documentElement.dataset.theme = t;
+  $("#theme").onclick = () => {
+    t = t === "dark" ? "light" : "dark";
+    document.documentElement.dataset.theme = t;
+    try { localStorage.setItem("fan_theme", t); } catch (e) {}
+  };
+})();
+
+const pts = t => t.w * 3 + t.otw * 2 + t.otl;
+
+function renderStandings(teams, conf) {
+  const list = teams.filter(t => t.conf === conf)
+    .sort((a, b) => pts(b) - pts(a) || (b.gf - b.ga) - (a.gf - a.ga) || b.w - a.w || a.name.localeCompare(b.name, "ru"));
+  const rows = list.map((t, i) => `
+    <tr class="${i < 8 ? "playoff" : ""}">
+      <td class="rank">${i + 1}</td>
+      <td><b>${esc(t.name)}</b></td>
+      <td>${t.g}</td><td>${t.w}</td><td>${t.otw}</td><td>${t.otl}</td><td>${t.l}</td>
+      <td>${t.gf}–${t.ga}</td>
+      <td>${t.gf - t.ga > 0 ? "+" : ""}${t.gf - t.ga}</td>
+      <td class="pts">${pts(t)}</td>
+    </tr>`).join("");
+  $("#standings-box").innerHTML = `
+    <table>
+      <thead><tr><th>#</th><th>Клуб</th><th>И</th><th>В</th><th>ВО</th><th>ПО</th><th>П</th><th>Шайбы</th><th>+/−</th><th>О</th></tr></thead>
+      <tbody>${rows}</tbody>
+    </table>`;
+}
+
+function renderMatches(matches, teams) {
+  const name = id => (teams.find(t => t.id === id) || {}).name || id;
+  if (!matches.length) {
+    $("#matches-box").innerHTML = `<div class="empty">Матчей пока нет. Добавьте их в <a href="admin.html">редакторе</a>.</div>`;
+    return;
+  }
+  $("#matches-box").innerHTML = [...matches].sort((a, b) => (b.date + (b.time || "")).localeCompare(a.date + (a.time || ""))).map(m => {
+    const done = m.hs !== null && m.hs !== "" && m.as !== null && m.as !== "";
+    return `<div class="match">
+      <div class="date">${esc(m.date)} ${esc(m.time || "")}</div>
+      <div class="home">${esc(name(m.home))}</div>
+      <div class="score">${done ? m.hs + " : " + m.as : "– : –"}</div>
+      <div class="away">${esc(name(m.away))}</div>
+      <div class="status">${esc(m.status || (done ? "Завершён" : "Скоро"))}</div>
+    </div>`;
+  }).join("");
+}
+
+function renderNews(news) {
+  if (!news.length) { $("#news-box").innerHTML = `<div class="card empty" style="grid-column:1/-1">Новостей пока нет.</div>`; return; }
+  $("#news-box").innerHTML = [...news].sort((a, b) => b.date.localeCompare(a.date)).map(n => `
+    <article class="card news-item">
+      <time>${esc(n.date)}</time>
+      <h3>${esc(n.title)}</h3>
+      <p>${esc(n.text)}</p>
+    </article>`).join("");
+}
+
+function renderClubs(teams) {
+  const groups = {};
+  teams.forEach(t => (groups[t.conf + " · " + t.div] ||= []).push(t));
+  $("#clubs-box").innerHTML = Object.entries(groups).map(([g, ts]) => `
+    <h3>${esc(g)}</h3>
+    <div class="club-grid">${ts.map(t => `<div class="card club"><b>${esc(t.name)}</b><small>${esc(t.city || "—")}</small></div>`).join("")}</div>
+  `).join("");
+}
+
+(async function init() {
+  try {
+    const [teams, matches, news] = await Promise.all([load("teams"), load("matches"), load("news")]);
+    const confs = [...new Set(teams.map(t => t.conf))];
+    let cur = confs[0];
+    const drawTabs = () => {
+      $("#conf-tabs").innerHTML = confs.map(c => `<button class="tab ${c === cur ? "active" : ""}" data-c="${esc(c)}">Конференция «${esc(c)}»</button>`).join("");
+      $("#conf-tabs").querySelectorAll(".tab").forEach(b => b.onclick = () => { cur = b.dataset.c; drawTabs(); renderStandings(teams, cur); });
+    };
+    drawTabs();
+    renderStandings(teams, cur);
+    renderMatches(matches, teams);
+    renderNews(news);
+    renderClubs(teams);
+  } catch (e) {
+    document.querySelector("main").innerHTML = `<div class="card empty">Не удалось загрузить данные. Откройте сайт через GitHub Pages или локальный сервер (python -m http.server).</div>`;
+  }
+})();
+</script>
+</body>
+</html>
